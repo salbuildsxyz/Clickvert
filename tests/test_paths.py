@@ -86,6 +86,17 @@ class OutputNamingTests(TempDirTestCase):
         names = [p.name for _, p in zip(range(3), candidate_output_names(self.dir / "a b.mp4", ".gif"))]
         self.assertEqual(names, ["a b.gif", "a b (1).gif", "a b (2).gif"])
 
+    def test_candidate_sequence_with_suffix(self):
+        names = [p.name for _, p in zip(range(2), candidate_output_names(self.dir / "clip.mp4", ".mp4", "_discord"))]
+        self.assertEqual(names, ["clip_discord.mp4", "clip_discord (1).mp4"])
+
+    def test_suffix_lets_output_share_the_input_extension(self):
+        source = self.make_file("clip.mp4", b"original")
+        temp = self.make_file("clip.clickvert-tmp-0000.mp4", b"smaller")
+        final = finalize_output(temp, source, ".mp4", "_discord")
+        self.assertEqual(final.name, "clip_discord.mp4")
+        self.assertEqual(source.read_bytes(), b"original")
+
     def test_uses_plain_name_when_free(self):
         source = self.make_file("clip.mp4")
         temp = self.make_file("clip.clickvert-tmp-0000.gif", b"new")

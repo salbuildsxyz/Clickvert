@@ -6,8 +6,8 @@ file type Clickvert can convert, we add one submenu. For .mp4 it looks like:
     HKEY_CURRENT_USER\\Software\\Classes\\SystemFileAssociations\\.mp4\\shell\\Clickvert
         MUIVerb     = "Clickvert"      the menu label
         SubCommands = ""               means "this entry opens a submenu"
-    ...\\Clickvert\\shell\\gif           (Default) = "Convert to GIF"
-    ...\\Clickvert\\shell\\gif\\command   (Default) = <the command Explorer runs>
+    ...\\Clickvert\\shell\\1-gif           (Default) = "Convert to GIF"
+    ...\\Clickvert\\shell\\1-gif\\command   (Default) = <the command Explorer runs>
 
 Why these locations:
 
@@ -84,12 +84,13 @@ def plan(pythonw: Path, package_dir: Path) -> list[RegistryKey]:
     for source_ext in source_extensions():
         root = menu_key(source_ext)
         keys.append(RegistryKey(root, {"MUIVerb": MENU_NAME, "SubCommands": ""}))
-        for conversion in CONVERSIONS:
-            if conversion.source_ext != source_ext:
-                continue
-            item = rf"{root}\shell\{conversion.target}"
+        options = [c for c in CONVERSIONS if c.source_ext == source_ext]
+        for position, conversion in enumerate(options, start=1):
+            # Explorer sorts submenu entries by key name, so number them
+            # ("1-gif", "2-mp3", "3-discord") to keep the table's order.
+            item = rf"{root}\shell\{position}-{conversion.id}"
             keys.append(RegistryKey(item, {"": conversion.label}))
-            keys.append(RegistryKey(rf"{item}\command", {"": launch_command(pythonw, package_dir, conversion.target)}))
+            keys.append(RegistryKey(rf"{item}\command", {"": launch_command(pythonw, package_dir, conversion.id)}))
     return keys
 
 

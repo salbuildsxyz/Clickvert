@@ -84,21 +84,37 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(
             sorted(self.keys),
             sorted([
-                MP4_MENU, MP4_MENU + r"\shell\gif", MP4_MENU + r"\shell\gif\command",
-                MP4_MENU + r"\shell\mp3", MP4_MENU + r"\shell\mp3\command",
-                GIF_MENU, GIF_MENU + r"\shell\mp4", GIF_MENU + r"\shell\mp4\command",
+                MP4_MENU, MP4_MENU + r"\shell\1-gif", MP4_MENU + r"\shell\1-gif\command",
+                MP4_MENU + r"\shell\2-mp3", MP4_MENU + r"\shell\2-mp3\command",
+                MP4_MENU + r"\shell\3-discord", MP4_MENU + r"\shell\3-discord\command",
+                GIF_MENU, GIF_MENU + r"\shell\1-mp4", GIF_MENU + r"\shell\1-mp4\command",
+                GIF_MENU + r"\shell\2-discord", GIF_MENU + r"\shell\2-discord\command",
             ]),
         )
 
     def test_submenu_and_labels(self):
         self.assertEqual(self.keys[MP4_MENU], {"MUIVerb": "Clickvert", "SubCommands": ""})
-        self.assertEqual(self.keys[MP4_MENU + r"\shell\gif"], {"": "Convert to GIF"})
-        self.assertEqual(self.keys[MP4_MENU + r"\shell\mp3"], {"": "Convert to MP3"})
-        self.assertEqual(self.keys[GIF_MENU + r"\shell\mp4"], {"": "Convert to MP4"})
+        self.assertEqual(self.keys[MP4_MENU + r"\shell\1-gif"], {"": "Convert to GIF"})
+        self.assertEqual(self.keys[MP4_MENU + r"\shell\2-mp3"], {"": "Convert to MP3"})
+        self.assertEqual(self.keys[MP4_MENU + r"\shell\3-discord"], {"": "Optimize MP4 for Discord"})
+        self.assertEqual(self.keys[GIF_MENU + r"\shell\1-mp4"], {"": "Convert to MP4"})
+        self.assertEqual(self.keys[GIF_MENU + r"\shell\2-discord"], {"": "Optimize GIF for Discord"})
+
+    def test_menu_order_follows_the_table(self):
+        """Explorer sorts entries by key name; the number prefix keeps conversions first."""
+        mp4_items = sorted(k for k in self.keys if k.startswith(MP4_MENU + "\\shell\\") and "command" not in k)
+        self.assertEqual([self.keys[k][""] for k in mp4_items],
+                         ["Convert to GIF", "Convert to MP3", "Optimize MP4 for Discord"])
+
+    def test_discord_commands(self):
+        self.assertTrue(self.keys[MP4_MENU + r"\shell\3-discord\command"][""].endswith(
+            'convert --to discord --window "%1"'))
+        self.assertTrue(self.keys[GIF_MENU + r"\shell\2-discord\command"][""].endswith(
+            'convert --to discord --window "%1"'))
 
     def test_command_opens_progress_window(self):
         self.assertEqual(
-            self.keys[MP4_MENU + r"\shell\gif\command"][""],
+            self.keys[MP4_MENU + r"\shell\1-gif\command"][""],
             r'"C:\Python312\pythonw.exe" "C:\Users\Sam\Clickvert\src\clickvert" '
             r'convert --to gif --window "%1"',
         )
@@ -123,7 +139,7 @@ class PlanTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "Windows only")
     def test_explorer_splits_command_into_the_right_arguments(self):
-        command = self.keys[MP4_MENU + r"\shell\mp3\command"][""]
+        command = self.keys[MP4_MENU + r"\shell\2-mp3\command"][""]
         clicked = r"C:\Users\Sam\Videos\café 🎬 & 'quotes' (final) 50%.mp4"
         argv = split_like_explorer(command.replace("%1", clicked))
         self.assertEqual(argv, [str(PYTHONW), str(PACKAGE), "convert", "--to", "mp3", "--window", clicked])
@@ -145,7 +161,7 @@ class InstallUninstallTests(unittest.TestCase):
         shell.install(self.registry, self.keys)
         shell.install(self.registry, self.keys)
         self.assertFalse(self.registry.key_exists(MP4_MENU + r"\shell\webm"))
-        self.assertTrue(self.registry.key_exists(MP4_MENU + r"\shell\gif\command"))
+        self.assertTrue(self.registry.key_exists(MP4_MENU + r"\shell\1-gif\command"))
 
     def test_uninstall_removes_only_clickvert(self):
         other_app = r"Software\Classes\SystemFileAssociations\.mp4\shell\OtherApp\command"
@@ -208,7 +224,7 @@ class CliTests(unittest.TestCase):
     def test_install_then_uninstall(self):
         code, out, _ = self.run_cli("install")
         self.assertEqual(code, 0)
-        self.assertTrue(self.registry.key_exists(MP4_MENU + r"\shell\mp3\command"))
+        self.assertTrue(self.registry.key_exists(MP4_MENU + r"\shell\2-mp3\command"))
         self.assertIn("Show more options", out)
 
         code, out, _ = self.run_cli("uninstall", "--dry-run")

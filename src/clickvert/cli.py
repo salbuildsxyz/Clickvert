@@ -33,7 +33,8 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
 
     convert = commands.add_parser("convert", help="convert a file; the result is saved next to it")
-    convert.add_argument("--to", required=True, choices=sorted({c.target for c in CONVERSIONS}), help="output format")
+    convert.add_argument("--to", required=True, choices=sorted({c.id for c in CONVERSIONS}),
+                         help="output format, or 'discord' to shrink a file for Discord")
     convert.add_argument("file", help="the file to convert")
     convert.add_argument("-q", "--quiet", action="store_true", help="don't show progress")
     convert.add_argument("--window", action="store_true", help="show a progress window instead of terminal output")
@@ -54,7 +55,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "formats":
         for c in CONVERSIONS:
-            print(f"{c.source.upper():>4} -> {c.target.upper()}")
+            extra = f"   {c.label} (--to {c.id})" if c.name else ""
+            print(f"{c.source.upper():>4} -> {c.target.upper()}{extra}")
         return 0
 
     if args.command in ("install", "uninstall"):
@@ -87,6 +89,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     _end_progress_line(args.quiet)
     print(output)
+    if job.note and not args.quiet:
+        print(job.note, file=sys.stderr)
     return 0
 
 

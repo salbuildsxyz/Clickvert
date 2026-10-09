@@ -25,6 +25,7 @@ from collections.abc import Callable
 from pathlib import Path
 from tkinter import ttk
 
+from .conversions import heading_for
 from .converter import ConversionJob
 from .errors import ClickvertError, ConversionCancelledError
 
@@ -52,6 +53,17 @@ def shorten_middle(text: str, limit: int = 48) -> str:
     return text[: keep - keep // 2] + "…" + text[-(keep // 2):]
 
 
+def format_size(path: Path) -> str:
+    """' (18.6 MB)', or '' if the size can't be read."""
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return ""
+    if size >= 1_000_000:
+        return f" ({size / 1_000_000:.1f} MB)"
+    return f" ({max(1, round(size / 1000))} KB)"
+
+
 class ProgressWindow:
     def __init__(
         self,
@@ -62,7 +74,7 @@ class ProgressWindow:
         job_factory: JobFactory = ConversionJob,
     ) -> None:
         self.root = root
-        self.target = target.upper().lstrip(".")
+        self.heading_text = heading_for(target)  # "Converting to GIF", "Optimizing for Discord"
         self.exit_code: int | None = None  # set once the conversion has ended
         self.output_path: Path | None = None
         self._messages: queue.Queue = queue.Queue()
@@ -88,7 +100,7 @@ class ProgressWindow:
         body.pack(fill="both", expand=True)
         body.columnconfigure(0, weight=1)
 
-        self.heading = ttk.Label(body, text=f"Converting to {self.target}", style="Heading.TLabel")
+        self.heading = ttk.Label(body, text=self.heading_text, style="Heading.TLabel")
         self.heading.grid(row=0, column=0, columnspan=2, sticky="w")
 
         self.detail = ttk.Label(body, text=shorten_middle(file_name), style="Muted.TLabel",
@@ -183,7 +195,12 @@ class ProgressWindow:
         self.bar.configure(mode="determinate", value=100)
         self.percent.configure(text="100%")
         self.heading.configure(text="Done")
-        self.detail.configure(text=f"Saved as {shorten_middle(output.name)}\nin {output.parent}")
+        lines = [f"Saved as {shorten_middle(output.name)}{format_size(output)}",
+                 f"in {shorten_middle(str(output.parent), 52)}"]
+        note = getattr(self._job, "note", "")  # e.g. "Compressed from 48.2 MB (resized to 1280×720)."
+        if note:
+            lines.append(note)
+        self.detail.configure(text="\n".join(lines))
         self.primary.configure(text="Close", command=self.close)
         self.secondary.configure(text="Show in folder", command=self.show_in_folder)
         self.secondary.pack(side="right", padx=(0, self._px(8)))

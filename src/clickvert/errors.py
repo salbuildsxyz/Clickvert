@@ -43,6 +43,10 @@ class NoAudioStreamError(ConversionFailedError):
     """Asked for audio (MP3) from a video that has no audio track."""
 
 
+class TooBigToFitError(ConversionFailedError):
+    """The file can't be squeezed under a size limit without looking terrible."""
+
+
 class ConversionCancelledError(ClickvertError):
     exit_code = 6
 

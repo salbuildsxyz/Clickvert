@@ -5,6 +5,7 @@ step by step. Two tests run real conversions with FFmpeg. The window is kept
 hidden (withdrawn) so tests don't flash windows on screen.
 """
 
+import gc
 import shutil
 import tempfile
 import threading
@@ -31,6 +32,7 @@ class FakeJob:
         self.finish = threading.Event()
         self.result = Path(input_path).with_suffix(f".{target}")
         self.error = None
+        self.note = ""
         self._cancel = threading.Event()
 
     def cancel(self):
@@ -56,6 +58,10 @@ def tk_available():
         return True
     except tk.TclError:
         return False
+    finally:
+        gc.collect()  # see WindowTestCase.tearDown
+
+
 
 
 @unittest.skipUnless(tk_available(), "no display available for tkinter")
@@ -75,6 +81,12 @@ class WindowTestCase(unittest.TestCase):
             self.pump_until(lambda: window.finished or self.window_closed())
         if not self.window_closed():
             self.root.destroy()
+        # Free the closed window now, on this (the main) thread. Otherwise
+        # Python may free it later from a background thread (e.g. an FFmpeg
+        # reader in another test), and Tk aborts the whole process with
+        # "Tcl_AsyncDelete: async handler deleted by the wrong thread".
+        self.root = self.windows = self.jobs = None
+        gc.collect()
 
     def fake_factory(self, *args, **kwargs):
         job = FakeJob(*args, **kwargs)
@@ -151,6 +163,23 @@ class ProgressWindowTests(WindowTestCase):
         self.assertEqual(self.text(window.percent), "100%")
         self.assertEqual(self.text(window.secondary), "Show in folder")
         self.assertEqual(self.text(window.primary), "Close")
+
+    def test_discord_heading_size_and_note(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "clip.mp4"
+            window = self.open_window(source, "discord")
+            self.assertEqual(self.text(window.heading), "Optimizing for Discord")
+
+            job = self.jobs[0]
+            job.result = Path(tmp) / "clip_discord.mp4"
+            job.result.write_bytes(b"x" * 18_600_000)
+            job.note = "Compressed from 48.2 MB (resized to 1280×720)."
+            job.finish.set()
+            self.pump_until(lambda: window.finished)
+
+            detail = self.text(window.detail)
+            self.assertIn("Saved as clip_discord.mp4 (18.6 MB)", detail)
+            self.assertIn("resized to 1280×720", detail)
 
     def test_show_in_folder_opens_explorer_with_file_selected(self):
         window = self.open_window()

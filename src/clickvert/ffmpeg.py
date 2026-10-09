@@ -16,10 +16,14 @@ Progress: FFmpeg is asked (``-progress pipe:1``) to print lines like
 ``out_time_us=1500000`` to its standard output every half second. We compare
 that to the input's duration, which FFmpeg prints in its log
 (``Duration: 00:00:05.00``).
+
+``probe()`` uses ffprobe (installed alongside FFmpeg) to read a file's
+length, size, codecs, resolution, and frame rate.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -30,7 +34,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .errors import FFmpegNotFoundError
+from .errors import ConversionFailedError, FFmpegNotFoundError
 
 FFMPEG_ENV_VAR = "CLICKVERT_FFMPEG"
 EXE_NAME = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
@@ -210,3 +214,101 @@ def run_ffmpeg(
         command=command,
         stderr_tail=list(stderr_tail),
     )
+
+
+# --- reading file details with ffprobe ----------------------------------------
+
+
+@dataclass(frozen=True)
+class MediaInfo:
+    """What ffprobe tells us about a file. Width and height are as displayed,
+    so a phone video stored sideways with a "rotate 90°" flag counts as portrait."""
+
+    size: int  # bytes
+    duration: float | None  # seconds
+    video_codec: str | None = None
+    width: int = 0
+    height: int = 0
+    fps: float | None = None
+    pix_fmt: str | None = None
+    audio_codec: str | None = None
+    audio_channels: int = 0
+
+    @property
+    def has_video(self) -> bool:
+        return self.video_codec is not None
+
+    @property
+    def has_audio(self) -> bool:
+        return self.audio_codec is not None
+
+
+def find_ffprobe(ffmpeg: Path) -> Path:
+    ffprobe = ffmpeg.with_name("ffprobe.exe" if os.name == "nt" else "ffprobe")
+    if not ffprobe.is_file():
+        raise FFmpegNotFoundError(
+            f"Clickvert needs ffprobe, which normally comes with FFmpeg, but it isn't next to {ffmpeg}. {INSTALL_HINT}"
+        )
+    return ffprobe
+
+
+def probe(ffmpeg: Path, path: Path) -> MediaInfo:
+    command = [str(find_ffprobe(ffmpeg)), "-v", "error", "-print_format", "json",
+               "-show_format", "-show_streams", file_url(path)]
+    try:
+        result = subprocess.run(command, capture_output=True, timeout=60, creationflags=_CREATION_FLAGS)
+        data = json.loads(result.stdout.decode("utf-8", errors="replace") or "{}")
+    except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
+        raise ConversionFailedError(f"Clickvert couldn't read “{path.name}”.", details=repr(exc)) from exc
+    if result.returncode != 0 or "format" not in data:
+        raise ConversionFailedError(
+            f"Clickvert couldn't read “{path.name}”. The file may be damaged.",
+            details=result.stderr.decode("utf-8", errors="replace"),
+        )
+    return parse_probe(data, path.stat().st_size)
+
+
+def parse_probe(data: dict, size: int) -> MediaInfo:
+    streams = data.get("streams", [])
+    # Skip cover art, which ffprobe lists as a one-frame "video" stream.
+    video = next((s for s in streams if s.get("codec_type") == "video"
+                  and not s.get("disposition", {}).get("attached_pic")), None)
+    audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    info = {"size": size, "duration": _number(data.get("format", {}).get("duration"))}
+
+    if video:
+        width, height = int(video.get("width") or 0), int(video.get("height") or 0)
+        if _rotation(video) % 180 == 90:
+            width, height = height, width
+        info.update(
+            video_codec=video.get("codec_name"), width=width, height=height,
+            fps=_fraction(video.get("avg_frame_rate")) or _fraction(video.get("r_frame_rate")),
+            pix_fmt=video.get("pix_fmt"),
+        )
+    if audio:
+        info.update(audio_codec=audio.get("codec_name"), audio_channels=int(audio.get("channels") or 0))
+    return MediaInfo(**info)
+
+
+def _rotation(stream: dict) -> int:
+    for side_data in stream.get("side_data_list", []):
+        if "rotation" in side_data:
+            return int(round(float(side_data["rotation"])))
+    return int(_number(stream.get("tags", {}).get("rotate")) or 0)
+
+
+def _number(value) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _fraction(value: str | None) -> float | None:
+    """'30000/1001' -> 29.97. Returns None for '0/0' or missing values."""
+    try:
+        top, _, bottom = (value or "").partition("/")
+        result = float(top) / float(bottom or 1)
+    except (ValueError, ZeroDivisionError):
+        return None
+    return result if result > 0 else None

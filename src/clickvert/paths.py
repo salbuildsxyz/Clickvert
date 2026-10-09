@@ -86,18 +86,21 @@ def create_temp_output(input_path: Path, target_ext: str) -> Path:
     raise ConversionFailedError("Clickvert couldn't create a temporary file.")
 
 
-def candidate_output_names(input_path: Path, target_ext: str) -> Iterator[Path]:
-    """Yield ``clip.gif``, ``clip (1).gif``, ``clip (2).gif``, ..."""
-    stem = input_path.stem
+def candidate_output_names(input_path: Path, target_ext: str, suffix: str = "") -> Iterator[Path]:
+    """Yield ``clip.gif``, ``clip (1).gif``, ``clip (2).gif``, ...
+
+    With ``suffix="_discord"``: ``clip_discord.mp4``, ``clip_discord (1).mp4``, ...
+    """
+    stem = input_path.stem + suffix
     yield input_path.with_name(f"{stem}{target_ext}")
     for n in range(1, MAX_NAME_ATTEMPTS):
         yield input_path.with_name(f"{stem} ({n}){target_ext}")
 
 
-def finalize_output(temp_path: Path, input_path: Path, target_ext: str) -> Path:
+def finalize_output(temp_path: Path, input_path: Path, target_ext: str, suffix: str = "") -> Path:
     """Move the finished temp file to the first free output name, never overwriting."""
     input_key = os.path.normcase(input_path)
-    for candidate in candidate_output_names(input_path, target_ext):
+    for candidate in candidate_output_names(input_path, target_ext, suffix):
         if os.path.normcase(candidate) == input_key or os.path.lexists(candidate):
             continue
         try:

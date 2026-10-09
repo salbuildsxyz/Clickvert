@@ -27,19 +27,50 @@ def _ffmpeg(*args: str) -> subprocess.CompletedProcess:
     )
 
 
-def make_mp4(path: Path, *, seconds: float = 2, size: str = "640x360", audio: bool = True) -> Path:
-    args = ["-f", "lavfi", "-i", f"testsrc=size={size}:rate=25:duration={seconds}"]
+def make_mp4(
+    path: Path, *, seconds: float = 2, size: str = "640x360", audio: bool = True, fps: int = 25,
+    noisy: bool = False, bitrate: str | None = None, codec: str = "libx264", audio_codec: str = "aac",
+    rotate: int | None = None,
+) -> Path:
+    """A test video. ``noisy`` makes it hard to compress (like real camera
+    footage); ``bitrate`` forces a size; ``rotate`` stores it sideways with a
+    rotation flag, the way phones do."""
+    source = f"testsrc2=size={size}:rate={fps}:duration={seconds}"
+    if noisy:
+        source += ",noise=alls=12:allf=t"
+    args = ["-f", "lavfi", "-i", source]
     if audio:
-        args += ["-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}", "-c:a", "aac", "-shortest"]
-    args += ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-f", "mp4", file_url(path)]
-    _ffmpeg(*args)
+        args += ["-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}", "-c:a", audio_codec, "-shortest"]
+    args += ["-c:v", codec, "-preset", "ultrafast", "-pix_fmt", "yuv420p"]
+    if bitrate:
+        args += ["-b:v", bitrate, "-maxrate", bitrate, "-bufsize", bitrate]
+    if codec == "libx265":
+        args += ["-tag:v", "hvc1", "-x265-params", "log-level=error"]
+    if rotate is None:
+        _ffmpeg(*args, "-f", "mp4", file_url(path))
+    else:
+        unrotated = path.with_name(path.stem + "-unrotated.mp4")
+        _ffmpeg(*args, "-f", "mp4", file_url(unrotated))
+        _ffmpeg("-display_rotation", str(rotate), "-i", file_url(unrotated), "-c", "copy", "-f", "mp4", file_url(path))
+        unrotated.unlink()
     return path
 
 
-def make_gif(path: Path, *, seconds: float = 1, size: str = "121x75") -> Path:
-    """An odd-sized GIF, to check that GIF -> MP4 handles odd dimensions."""
-    _ffmpeg("-f", "lavfi", "-i", f"testsrc=size={size}:rate=10:duration={seconds}", "-f", "gif", file_url(path))
+def make_gif(path: Path, *, seconds: float = 1, size: str = "121x75", fps: int = 10, noisy: bool = False) -> Path:
+    """An odd-sized GIF by default, to check that GIF -> MP4 handles odd dimensions.
+    ``noisy`` makes a GIF that compresses badly, so it's big."""
+    source = f"testsrc=size={size}:rate={fps}:duration={seconds}"
+    if noisy:
+        source += ",noise=alls=10:allf=t"
+    _ffmpeg("-f", "lavfi", "-i", source, "-f", "gif", file_url(path))
     return path
+
+
+def has_encoder(name: str) -> bool:
+    if FFMPEG is None:
+        return False
+    result = subprocess.run([str(FFMPEG), "-hide_banner", "-encoders"], capture_output=True)
+    return f" {name} " in result.stdout.decode(errors="replace")
 
 
 _VIDEO_RE = re.compile(r"Stream #\S+: Video: (\w+).*?, (\d+)x(\d+)")
