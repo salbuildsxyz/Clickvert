@@ -27,7 +27,8 @@ from .media import FFMPEG, make_mp4
 class FakeJob:
     """Behaves like ConversionJob, but the test decides what happens and when."""
 
-    def __init__(self, input_path, target, *, on_progress=None):
+    def __init__(self, input_path, target, *, on_progress=None, size_mb=None):
+        self.size_mb = size_mb
         self.on_progress = on_progress
         self.finish = threading.Event()
         self.result = Path(input_path).with_suffix(f".{target}")
@@ -178,7 +179,8 @@ class ProgressWindowTests(WindowTestCase):
             self.pump_until(lambda: window.finished)
 
             detail = self.text(window.detail)
-            self.assertIn("Saved as clip_discord.mp4 (18.6 MB)", detail)
+            self.assertIn("Saved as clip_discord.mp4", detail)
+            self.assertEqual(self.text(window.result), "18.6 MB")
             self.assertIn("resized to 1280×720", detail)
 
     def test_show_in_folder_opens_explorer_with_file_selected(self):
@@ -235,6 +237,80 @@ class ProgressWindowTests(WindowTestCase):
         self.assertTrue(self.window_closed())
 
 
+class SizeChoiceTests(WindowTestCase):
+    """Choosing 10, 20 or 50 MB while shrinking a file for Discord."""
+
+    def choose(self, window, megabytes):
+        next(b for b in window.size_buttons if self.text(b) == f"{megabytes} MB").invoke()
+
+    def test_only_offered_for_discord(self):
+        window = self.open_window(target="gif")
+        self.assertEqual(window.size_buttons, [])
+
+    def test_starts_with_discords_free_limit(self):
+        window = self.open_window(target="discord")
+        self.assertEqual([self.text(b) for b in window.size_buttons], ["10 MB", "20 MB", "50 MB"])
+        self.assertEqual(window.size.get(), 20)
+        self.assertIsNone(self.jobs[0].size_mb)
+
+    def test_another_size_while_converting_starts_again(self):
+        window = self.open_window(target="discord")
+        self.jobs[0].on_progress(0.8)
+        self.pump_until(lambda: self.text(window.percent) == "80%")
+        self.choose(window, 10)
+        self.assertTrue(self.jobs[0].cancel_requested)
+        self.pump_until(lambda: len(self.jobs) == 2)
+        self.assertEqual(self.jobs[1].size_mb, 10)
+        self.assertFalse(window.finished)
+        self.assertEqual(float(window.bar["value"]), 0)
+        self.assertEqual(self.text(window.primary), "Cancel")
+        self.jobs[1].finish.set()
+        self.pump_until(lambda: window.finished)
+        self.assertEqual(window.exit_code, 0)
+
+    def test_changing_your_mind_twice_uses_the_last_size(self):
+        window = self.open_window(target="discord")
+        self.choose(window, 10)
+        self.choose(window, 50)
+        self.pump_until(lambda: len(self.jobs) == 2)
+        self.assertEqual(self.jobs[1].size_mb, 50)
+
+    def test_the_same_size_again_changes_nothing(self):
+        window = self.open_window(target="discord")
+        self.choose(window, 20)
+        self.assertFalse(self.jobs[0].cancel_requested)
+
+    def test_another_size_after_done_makes_another_file(self):
+        window = self.open_window(target="discord")
+        self.jobs[0].finish.set()
+        self.pump_until(lambda: window.finished)
+        self.choose(window, 50)
+        self.assertEqual(len(self.jobs), 2)
+        self.assertIsNone(window.output_path)
+        self.assertEqual(self.text(window.heading), "Optimizing for Discord")
+        self.jobs[1].finish.set()
+        self.pump_until(lambda: window.finished)
+        self.assertEqual(self.text(window.heading), "Done")
+
+    def test_another_size_after_an_error(self):
+        window = self.open_window(target="discord")
+        self.jobs[0].error = NoAudioStreamError("Too long to fit.")
+        self.jobs[0].finish.set()
+        self.pump_until(lambda: window.finished)
+        self.choose(window, 50)
+        self.assertTrue(window.bar.winfo_ismapped())
+        self.jobs[1].finish.set()
+        self.pump_until(lambda: window.finished)
+        self.assertEqual(window.exit_code, 0)
+
+    def test_closing_during_a_restart_still_closes(self):
+        window = self.open_window(target="discord")
+        self.choose(window, 10)
+        window.close()
+        self.pump_until(self.window_closed)
+        self.assertEqual(len(self.jobs), 1)
+
+
 class ShortenMiddleTests(unittest.TestCase):
     def test_short_names_unchanged(self):
         self.assertEqual(shorten_middle("clip.mp4"), "clip.mp4")
@@ -253,6 +329,14 @@ class CliWindowFlagTests(unittest.TestCase):
             code = cli.main(["convert", "--to", "gif", "--window", "clip.mp4"])
         self.assertEqual(code, 0)
         run_window.assert_called_once_with("clip.mp4", "gif")
+
+    def test_size_is_passed_on(self):
+        with mock.patch("clickvert.progress_window.run_window", return_value=0) as run_window:
+            cli.main(["convert", "--to", "discord", "--size", "10", "--window", "clip.mp4"])
+        run_window.assert_called_once_with("clip.mp4", "discord", size_mb=10)
+
+    def test_size_needs_discord(self):
+        self.assertEqual(cli.main(["convert", "--to", "gif", "--size", "10", "clip.mp4"]), 2)
 
 
 @unittest.skipIf(FFMPEG is None, "FFmpeg is not installed")

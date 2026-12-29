@@ -30,18 +30,26 @@ def _ffmpeg(*args: str) -> subprocess.CompletedProcess:
 def make_mp4(
     path: Path, *, seconds: float = 2, size: str = "640x360", audio: bool = True, fps: int = 25,
     noisy: bool = False, bitrate: str | None = None, codec: str = "libx264", audio_codec: str = "aac",
-    rotate: int | None = None,
+    rotate: int | None = None, silent: bool = False, gop: int | None = None,
+    preset: str = "ultrafast",
 ) -> Path:
     """A test video. ``noisy`` makes it hard to compress (like real camera
     footage); ``bitrate`` forces a size; ``rotate`` stores it sideways with a
-    rotation flag, the way phones do."""
+    rotation flag, the way phones do. ``silent`` gives it a soundtrack of
+    silence, for tests that really play the sound. ``gop`` puts a keyframe
+    exactly every ``gop`` frames (and nowhere else). A ``preset`` slower than
+    ultrafast adds B-frames, like real camera and phone videos have."""
     source = f"testsrc2=size={size}:rate={fps}:duration={seconds}"
     if noisy:
         source += ",noise=alls=12:allf=t"
     args = ["-f", "lavfi", "-i", source]
     if audio:
-        args += ["-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}", "-c:a", audio_codec, "-shortest"]
-    args += ["-c:v", codec, "-preset", "ultrafast", "-pix_fmt", "yuv420p"]
+        sound = f"anullsrc=r=44100:cl=stereo,atrim=duration={seconds}" if silent \
+            else f"sine=frequency=440:duration={seconds}"
+        args += ["-f", "lavfi", "-i", sound, "-c:a", audio_codec, "-shortest"]
+    args += ["-c:v", codec, "-preset", preset, "-pix_fmt", "yuv420p"]
+    if gop:
+        args += ["-g", str(gop), "-keyint_min", str(gop), "-sc_threshold", "0"]
     if bitrate:
         args += ["-b:v", bitrate, "-maxrate", bitrate, "-bufsize", bitrate]
     if codec == "libx265":

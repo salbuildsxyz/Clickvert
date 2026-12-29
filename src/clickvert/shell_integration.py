@@ -8,6 +8,7 @@ file type Clickvert can convert, we add one submenu. For .mp4 it looks like:
         SubCommands = ""               means "this entry opens a submenu"
     ...\\Clickvert\\shell\\1-gif           (Default) = "Convert to GIF"
     ...\\Clickvert\\shell\\1-gif\\command   (Default) = <the command Explorer runs>
+    ...\\Clickvert\\shell\\4-trim          (Default) = "Trim Video..."   (opens the trim window)
 
 Why these locations:
 
@@ -59,13 +60,41 @@ def menu_keys() -> list[str]:
 
 def default_launcher() -> tuple[Path, Path]:
     """Return (pythonw.exe, the src\\clickvert folder) for the current setup."""
+    if getattr(sys, "frozen", False):
+        exe = Path(sys.executable)
+        return exe, exe.parent
     # pythonw.exe is python.exe without a console window.
     pythonw = Path(sys.executable).with_name("pythonw.exe")
     package_dir = Path(__file__).resolve().parent
     return pythonw, package_dir
 
 
+@dataclass(frozen=True)
+class Tool:
+    """A menu entry that opens a window instead of converting, like "Trim Video..."."""
+
+    source_ext: str  # ".mp4"
+    id: str  # key name and CLI command: "trim"
+    label: str
+
+
+# Listed after the conversions in each file type's submenu.
+TOOLS: tuple[Tool, ...] = (
+    Tool(".mp4", "trim", "Trim Video..."),
+)
+
+
 def launch_command(pythonw: Path, package_dir: Path, target: str) -> str:
+    """The command for a conversion: ``... convert --to gif --window "%1"``."""
+    return _command(pythonw, package_dir, f"convert --to {target} --window")
+
+
+def tool_command(pythonw: Path, package_dir: Path, tool: Tool) -> str:
+    """The command for a tool: ``... trim "%1"``."""
+    return _command(pythonw, package_dir, tool.id)
+
+
+def _command(pythonw: Path, package_dir: Path, arguments: str) -> str:
     for path in (pythonw, package_dir):
         if not path.is_absolute():
             raise IntegrationError(f"Expected a full path, got “{path}”.")
@@ -75,7 +104,9 @@ def launch_command(pythonw: Path, package_dir: Path, target: str) -> str:
             raise IntegrationError(
                 f"Clickvert can't add the menu while it's in a folder whose path contains “%”: {path}"
             )
-    return f'"{pythonw}" "{package_dir}" convert --to {target} --window "%1"'
+    if getattr(sys, "frozen", False):
+        return f'"{pythonw}" {arguments} "%1"'
+    return f'"{pythonw}" "{package_dir}" {arguments} "%1"'
 
 
 def plan(pythonw: Path, package_dir: Path) -> list[RegistryKey]:
@@ -83,14 +114,20 @@ def plan(pythonw: Path, package_dir: Path) -> list[RegistryKey]:
     keys: list[RegistryKey] = []
     for source_ext in source_extensions():
         root = menu_key(source_ext)
-        keys.append(RegistryKey(root, {"MUIVerb": MENU_NAME, "SubCommands": ""}))
-        options = [c for c in CONVERSIONS if c.source_ext == source_ext]
-        for position, conversion in enumerate(options, start=1):
+        values = {"MUIVerb": MENU_NAME, "SubCommands": ""}
+        if getattr(sys, "frozen", False):
+            values["Icon"] = f'"{pythonw}",0'
+        keys.append(RegistryKey(root, values))
+        entries = [(c.id, c.label, launch_command(pythonw, package_dir, c.id))
+                   for c in CONVERSIONS if c.source_ext == source_ext]
+        entries += [(t.id, t.label, tool_command(pythonw, package_dir, t))
+                    for t in TOOLS if t.source_ext == source_ext]
+        for position, (entry_id, label, command) in enumerate(entries, start=1):
             # Explorer sorts submenu entries by key name, so number them
-            # ("1-gif", "2-mp3", "3-discord") to keep the table's order.
-            item = rf"{root}\shell\{position}-{conversion.id}"
-            keys.append(RegistryKey(item, {"": conversion.label}))
-            keys.append(RegistryKey(rf"{item}\command", {"": launch_command(pythonw, package_dir, conversion.id)}))
+            # ("1-gif", "2-mp3", "3-discord", "4-trim") to keep this order.
+            item = rf"{root}\shell\{position}-{entry_id}"
+            keys.append(RegistryKey(item, {"": label}))
+            keys.append(RegistryKey(rf"{item}\command", {"": command}))
     return keys
 
 

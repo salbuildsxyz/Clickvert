@@ -216,11 +216,35 @@ class Mp4LoopTests(unittest.TestCase):
         note = discord.optimize_mp4(ctx)
         self.assertEqual(len(ctx.runs), 1)
         self.assertIn("-c", ctx.runs[0][0].args)  # stream copy
-        self.assertIn("without re-encoding", note)
+        self.assertIn("copied as it is", note)
 
     def test_small_but_incompatible_is_reencoded(self):
         ctx = FakeContext(video(size=12 * MB, video_codec="hevc"), sizes=[14 * MB])
-        self.assertIn("H.264/AAC", discord.optimize_mp4(ctx))
+        self.assertIn("Converted so it plays everywhere", discord.optimize_mp4(ctx))
+
+    def test_another_size_can_be_chosen(self):
+        bitrates = []
+        for size_mb in (10, 20, 50):
+            ctx = FakeContext(video(size=90 * MB), sizes=[size_mb * MB - 1])
+            ctx.size_mb = size_mb
+            discord.optimize_mp4(ctx)
+            args = ctx.runs[0][1].args
+            bitrates.append(int(args[args.index("-b:v") + 1].rstrip("k")))
+        self.assertLess(bitrates[0], bitrates[1])
+        self.assertLess(bitrates[1], bitrates[2])
+
+    def test_a_smaller_size_is_never_exceeded(self):
+        ctx = FakeContext(video(size=12 * MB), sizes=[11 * MB, 9 * MB])
+        ctx.size_mb = 10
+        discord.optimize_mp4(ctx)
+        self.assertEqual(len(ctx.runs), 2)  # 12 MB isn't "already small enough", and 11 MB is tried again
+
+    def test_too_long_names_the_chosen_size(self):
+        ctx = FakeContext(video(duration=30 * 60), sizes=[])
+        ctx.size_mb = 10
+        with self.assertRaises(TooBigToFitError) as caught:
+            discord.optimize_mp4(ctx)
+        self.assertIn("under 10 MB", caught.exception.user_message)
 
     def test_uses_two_passes(self):
         ctx = FakeContext(video(), sizes=[18 * MB])
@@ -347,7 +371,7 @@ class RealOptimizationTests(unittest.TestCase):
     def test_small_compatible_mp4_is_not_recompressed(self):
         source = self.copy_in(self.small_mp4, "small.mp4")
         output, note = self.optimize(source)
-        self.assertIn("without re-encoding", note)
+        self.assertIn("copied as it is", note)
         self.assertAlmostEqual(output.stat().st_size, source.stat().st_size, delta=2000)
 
     @unittest.skipUnless(has_encoder("libx265"), "no HEVC encoder to make a test file")
@@ -355,7 +379,7 @@ class RealOptimizationTests(unittest.TestCase):
         source = make_mp4(self.dir / "hevc.mp4", seconds=2, codec="libx265")
         output, note = self.optimize(source)
         self.assertEqual(probe(FFMPEG, output).video_codec, "h264")
-        self.assertIn("H.264/AAC", note)
+        self.assertIn("Converted so it plays everywhere", note)
 
     def test_portrait_phone_video_stays_portrait(self):
         source = self.copy_in(self.big_portrait, "phone.mp4")

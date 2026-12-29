@@ -1,0 +1,31 @@
+name: Windows tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install verified FFmpeg Essentials
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP ffmpeg.zip
+          $url = 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip'
+          Invoke-WebRequest $url -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne 'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd') {
+            throw 'Unexpected FFmpeg archive checksum'
+          }
+          Expand-Archive $zip -DestinationPath $env:RUNNER_TEMP
+          Add-Content $env:GITHUB_PATH "$env:RUNNER_TEMP\ffmpeg-9.1-essentials_build\bin"
+      - name: Run unit and media integration tests
+        run: |
+          ffmpeg -version
+          ffprobe -version
+          python -m unittest discover -v

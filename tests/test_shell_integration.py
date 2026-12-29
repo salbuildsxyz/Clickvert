@@ -87,6 +87,7 @@ class PlanTests(unittest.TestCase):
                 MP4_MENU, MP4_MENU + r"\shell\1-gif", MP4_MENU + r"\shell\1-gif\command",
                 MP4_MENU + r"\shell\2-mp3", MP4_MENU + r"\shell\2-mp3\command",
                 MP4_MENU + r"\shell\3-discord", MP4_MENU + r"\shell\3-discord\command",
+                MP4_MENU + r"\shell\4-trim", MP4_MENU + r"\shell\4-trim\command",
                 GIF_MENU, GIF_MENU + r"\shell\1-mp4", GIF_MENU + r"\shell\1-mp4\command",
                 GIF_MENU + r"\shell\2-discord", GIF_MENU + r"\shell\2-discord\command",
             ]),
@@ -104,7 +105,17 @@ class PlanTests(unittest.TestCase):
         """Explorer sorts entries by key name; the number prefix keeps conversions first."""
         mp4_items = sorted(k for k in self.keys if k.startswith(MP4_MENU + "\\shell\\") and "command" not in k)
         self.assertEqual([self.keys[k][""] for k in mp4_items],
-                         ["Convert to GIF", "Convert to MP3", "Optimize MP4 for Discord"])
+                         ["Convert to GIF", "Convert to MP3", "Optimize MP4 for Discord", "Trim Video..."])
+
+    def test_trim_video_opens_the_trim_window(self):
+        self.assertEqual(self.keys[MP4_MENU + r"\shell\4-trim"], {"": "Trim Video..."})
+        self.assertEqual(
+            self.keys[MP4_MENU + r"\shell\4-trim\command"][""],
+            r'"C:\Python312\pythonw.exe" "C:\Users\Sam\Clickvert\src\clickvert" trim "%1"',
+        )
+
+    def test_trim_is_only_offered_for_videos(self):
+        self.assertFalse(any("trim" in k for k in self.keys if k.startswith(GIF_MENU)))
 
     def test_discord_commands(self):
         self.assertTrue(self.keys[MP4_MENU + r"\shell\3-discord\command"][""].endswith(
@@ -143,6 +154,8 @@ class PlanTests(unittest.TestCase):
         clicked = r"C:\Users\Sam\Videos\café 🎬 & 'quotes' (final) 50%.mp4"
         argv = split_like_explorer(command.replace("%1", clicked))
         self.assertEqual(argv, [str(PYTHONW), str(PACKAGE), "convert", "--to", "mp3", "--window", clicked])
+        trim = split_like_explorer(self.keys[MP4_MENU + r"\shell\4-trim\command"][""].replace("%1", clicked))
+        self.assertEqual(trim, [str(PYTHONW), str(PACKAGE), "trim", clicked])
 
 
 class InstallUninstallTests(unittest.TestCase):
@@ -190,6 +203,18 @@ class InstallUninstallTests(unittest.TestCase):
 
     def test_uninstall_when_not_installed(self):
         self.assertEqual(shell.uninstall(self.registry), [])
+
+    def test_upgrading_from_a_version_without_trim(self):
+        """Installing over an older menu adds Trim Video and keeps one copy of everything."""
+        shell.install(self.registry, [k for k in self.keys if "trim" not in k.path])
+        shell.install(self.registry, self.keys)
+        self.assertTrue(self.registry.key_exists(MP4_MENU + r"\shell\4-trim\command"))
+        self.assertEqual(sum(1 for k in self.registry.keys if k.endswith("\\command")), 6)
+
+    def test_uninstall_removes_trim_too(self):
+        shell.install(self.registry, self.keys)
+        shell.uninstall(self.registry)
+        self.assertFalse(any("trim" in k for k in self.registry.keys))
 
     def test_registry_errors_become_friendly_errors(self):
         self.registry.set_values = mock.Mock(side_effect=PermissionError(5, "Access is denied"))
@@ -270,6 +295,36 @@ class RealCommandTests(unittest.TestCase):
 
             self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
             self.assertTrue(clicked.with_suffix(".mp3").is_file())
+
+    @unittest.skipIf(FFMPEG is None, "FFmpeg is not installed")
+    def test_trim_menu_command_reaches_the_trim_command(self):
+        """The stored Trim Video command, plus times so it saves instead of opening a window."""
+        with tempfile.TemporaryDirectory() as tmp:
+            clicked = make_mp4(Path(tmp) / "café 🎬 & 'quotes' 50%.mp4", seconds=1)
+            pythonw, package_dir = shell.default_launcher()
+            command = shell.tool_command(pythonw, package_dir, shell.TOOLS[0])
+
+            argv = split_like_explorer(command.replace("%1", str(clicked)))
+            argv[0] = sys.executable  # python.exe instead of pythonw.exe, so we see errors
+            env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+            result = subprocess.run(argv + ["--start", "0.2", "--end", "0.8", "--quiet"],
+                                    capture_output=True, cwd=tmp, env=env)
+
+            self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+            self.assertTrue((Path(tmp) / "café 🎬 & 'quotes' 50%_trimmed.mp4").is_file())
+
+
+class PackagedMenuTests(unittest.TestCase):
+    def test_frozen_commands_use_executable_directly(self):
+        exe = Path(sys.executable).with_name("Clickvert.exe")
+        with mock.patch.object(sys, "frozen", True, create=True), mock.patch.object(sys, "executable", str(exe)):
+            launcher = shell.default_launcher()
+            self.assertEqual(launcher, (exe, exe.parent))
+            keys = shell.plan(*launcher)
+        commands = [k.values[""] for k in keys if k.path.endswith("\\command")]
+        self.assertIn(f'"{exe}" trim "%1"', commands)
+        self.assertIn(f'"{exe}" convert --to gif --window "%1"', commands)
+        self.assertEqual(keys[0].values["Icon"], f'"{exe}",0')
 
 
 if __name__ == "__main__":

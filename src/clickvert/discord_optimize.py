@@ -1,4 +1,5 @@
-"""Shrink MP4s and GIFs to fit Discord's free upload limit, keeping as much
+"""Shrink MP4s and GIFs to fit an upload limit (Discord's free one, unless
+another size is chosen), keeping as much
 quality as possible.
 
 The two halves:
@@ -38,6 +39,10 @@ from .ffmpeg import MediaInfo, file_url
 LIMIT_BYTES = 20_000_000
 TARGET_BYTES = 19_000_000
 LIMIT_TEXT = "20 MB"
+# The sizes offered in the window. 20 is Discord's free limit, 50 is Nitro
+# Basic's, and 10 is for places that allow less.
+SIZES_MB = (10, 20, 50)
+DEFAULT_MB = 20
 
 # --- MP4 settings ---
 COMPATIBLE_VIDEO = {"h264"}
@@ -71,6 +76,14 @@ class Context(Protocol):
     def run(self, passes: list[Pass], share: float = 1.0) -> None: ...
     def copy_source(self) -> None: ...
     def output_size(self) -> int: ...
+
+
+def budget(ctx: Context) -> tuple[int, int, str]:
+    """(never exceed, aim for, how to say it) for the size chosen for this job."""
+    size_mb = getattr(ctx, "size_mb", None)
+    if size_mb in (None, DEFAULT_MB):
+        return LIMIT_BYTES, TARGET_BYTES, LIMIT_TEXT
+    return size_mb * 1_000_000, size_mb * 950_000, f"{size_mb} MB"
 
 
 def megabytes(size: int) -> str:
@@ -109,7 +122,7 @@ def max_minutes(target_bytes: int) -> float:
     return target_bytes * 8 * CONTAINER_OVERHEAD / ((MIN_VIDEO_KBPS + 64) * 1000) / 60
 
 
-def plan_mp4(info: MediaInfo, name: str, target_bytes: int) -> Mp4Plan:
+def plan_mp4(info: MediaInfo, name: str, target_bytes: int, limit_text: str = LIMIT_TEXT) -> Mp4Plan:
     if not info.duration or info.duration <= 0:
         raise ConversionFailedError(f"Clickvert couldn't tell how long “{name}” is, so it can't size it.")
 
@@ -121,7 +134,7 @@ def plan_mp4(info: MediaInfo, name: str, target_bytes: int) -> Mp4Plan:
     if video_kbps < MIN_VIDEO_KBPS:
         minutes, seconds = divmod(round(info.duration), 60)
         raise TooBigToFitError(
-            f"“{name}” is too long ({minutes}:{seconds:02d}) to fit under {LIMIT_TEXT} "
+            f"“{name}” is too long ({minutes}:{seconds:02d}) to fit under {limit_text} "
             f"without looking terrible. Videos up to about {max_minutes(target_bytes):.0f} "
             "minutes fit. Try trimming it into shorter clips."
         )
@@ -191,32 +204,33 @@ def remux_passes(ctx: Context) -> list[Pass]:
 
 def optimize_mp4(ctx: Context) -> str:
     """Make a Discord-ready copy. Returns a short note for the user."""
+    limit, target, limit_text = budget(ctx)
     info = ctx.probe()
     name = ctx.source.name
     if not info.has_video:
         raise ConversionFailedError(f"“{name}” has no video track to optimize.")
 
-    if info.size <= LIMIT_BYTES:
+    if info.size <= limit:
         if is_discord_ready(info):
             ctx.run(remux_passes(ctx), share=0.9)
-            if ctx.output_size() <= LIMIT_BYTES:
-                return "Already small enough. Copied without re-encoding, so there's no quality loss."
+            if ctx.output_size() <= limit:
+                return "Already small enough, so it was copied as it is. No quality lost."
         else:
             ctx.run(quality_passes(ctx, info), share=0.6)
-            if ctx.output_size() <= LIMIT_BYTES:
-                return "Already small enough. Converted to H.264/AAC so it plays everywhere."
+            if ctx.output_size() <= limit:
+                return "Already small enough. Converted so it plays everywhere."
 
-    plan = plan_mp4(info, name, TARGET_BYTES)
+    plan = plan_mp4(info, name, target, limit_text)
     for attempt in range(MAX_MP4_TRIES):
         ctx.run(two_pass_passes(ctx, info, plan), share=0.85)
         size = ctx.output_size()
-        if size <= LIMIT_BYTES:
+        if size <= limit:
             return _describe_mp4(info, plan, size)
         # Rare: the encoder overshot. Lower the bitrate by how much we missed.
-        plan = replace(plan, video_kbps=int(plan.video_kbps * TARGET_BYTES / size * 0.95))
+        plan = replace(plan, video_kbps=int(plan.video_kbps * target / size * 0.95))
         if plan.video_kbps < MIN_VIDEO_KBPS:
             break
-    raise TooBigToFitError(f"Clickvert couldn't get “{name}” under {LIMIT_TEXT} with acceptable quality.")
+    raise TooBigToFitError(f"Clickvert couldn't get “{name}” under {limit_text} with acceptable quality.")
 
 
 def _describe_mp4(info: MediaInfo, plan: Mp4Plan, size: int) -> str:
@@ -302,29 +316,30 @@ def gif_settings_passes(ctx: Context, info: MediaInfo, settings: GifSettings) ->
 
 
 def optimize_gif(ctx: Context) -> str:
+    limit, target, limit_text = budget(ctx)
     info = ctx.probe()
     name = ctx.source.name
-    if info.size <= LIMIT_BYTES:
+    if info.size <= limit:
         ctx.copy_source()
         return "Already small enough. Copied unchanged."
     if not info.width or not info.height:
         raise ConversionFailedError(f"Clickvert couldn't read the size of “{name}”.")
 
     settings = GifSettings()
-    if info.size > LIMIT_BYTES * GIF_TRY_ORIGINAL_UP_TO:
+    if info.size > limit * GIF_TRY_ORIGINAL_UP_TO:
         # Far too big: skip straight to an estimate, using the original as the measurement.
-        settings = next_gif_settings(info, settings, info.size, TARGET_BYTES)
+        settings = next_gif_settings(info, settings, info.size, target)
     for _ in range(MAX_GIF_TRIES):
         if settings is None:
             break
         ctx.run(gif_settings_passes(ctx, info, settings), share=0.6)
         size = ctx.output_size()
-        if size <= LIMIT_BYTES:
+        if size <= limit:
             return _describe_gif(info, settings)
-        settings = next_gif_settings(info, settings, size, TARGET_BYTES)
+        settings = next_gif_settings(info, settings, size, target)
 
     raise TooBigToFitError(
-        f"“{name}” can't fit under {LIMIT_TEXT} without becoming too small or choppy. "
+        f"“{name}” can't fit under {limit_text} without becoming too small or choppy. "
         "Try trimming it, or convert it to MP4 instead: MP4s are usually 5-10× smaller."
     )
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "clickvert"
-version = "0.1.0.dev0"
+version = "1.0.0"
 description = "Right-click file conversion for Windows File Explorer, powered by FFmpeg."
 readme = "README.md"
 license = { text = "MIT" }

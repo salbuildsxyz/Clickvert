@@ -42,11 +42,13 @@ class ConversionJob:
         *,
         ffmpeg_path: Path | None = None,
         on_progress: ProgressCallback | None = None,
+        size_mb: int | None = None,
     ) -> None:
         self.input_path = input_path
         self.target = target
         self.ffmpeg_path = ffmpeg_path
         self.on_progress = on_progress
+        self.size_mb = size_mb  # for the Discord optimizers: fit under this many MB
         self.note = ""  # optional extra detail for the user, e.g. "Resized to 1280×720"
         self._cancel_event = threading.Event()
 
@@ -136,6 +138,7 @@ class JobContext:
         self._ffmpeg = ffmpeg
         self._conversion = conversion
         self._progress = 0.0
+        self.size_mb = job.size_mb
         self.source = source
         self.output = output
         self.scratch = scratch

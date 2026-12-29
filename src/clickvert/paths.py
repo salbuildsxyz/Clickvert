@@ -120,8 +120,15 @@ def _move_without_overwrite(src: Path, dst: Path) -> None:
         os.rename(src, dst)
     else:
         # POSIX rename silently replaces dst; a hard link does not.
-        os.link(src, dst)
-        os.unlink(src)
+        try:
+            os.link(src, dst)
+        except FileExistsError:
+            raise
+        except OSError:  # USB sticks and SD cards (exFAT) can't do hard links
+            os.close(os.open(dst, os.O_CREAT | os.O_EXCL | os.O_WRONLY))  # claim the name first
+            os.replace(src, dst)
+        else:
+            os.unlink(src)
 
 
 def remove_quietly(path: Path, attempts: int = 5) -> bool:

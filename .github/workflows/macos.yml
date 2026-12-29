@@ -1,0 +1,28 @@
+name: Mac tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install FFmpeg
+        run: brew install ffmpeg
+      - name: Run the tests that apply to a Mac
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: >
+          python -m unittest -v tests.test_macos tests.test_paths tests.test_cli
+          tests.test_conversions tests.test_trim tests.test_discord tests.test_end_to_end
+      - name: Add the Finder menu, check it, and remove it
+        run: |
+          python src/clickvert install
+          plutil -lint ~/Library/Services/Clickvert*.workflow/Contents/*
+          python src/clickvert uninstall

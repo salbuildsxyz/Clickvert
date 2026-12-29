@@ -45,7 +45,11 @@ _CREATION_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 _DURATION_RE = re.compile(r"Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)")
 
-INSTALL_HINT = "Install it with:  winget install Gyan.FFmpeg  and then try again."
+INSTALL_HINT = ("Install it with:  brew install ffmpeg  and then try again." if sys.platform == "darwin" else
+                "Install it with:  winget install Gyan.FFmpeg  and then try again.")
+# Finder starts programs with a very short PATH, so also look where Mac package
+# managers put FFmpeg: Homebrew (Apple chips, then Intel) and MacPorts.
+MAC_FOLDERS = ("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin")
 
 # Called with (seconds_done, total_seconds_or_None) from a background thread.
 TimeCallback = Callable[[float | None, float | None], None]
@@ -60,15 +64,20 @@ def find_ffmpeg() -> Path:
             return path
         raise FFmpegNotFoundError(
             f"The {FFMPEG_ENV_VAR} setting points to “{override}”, but FFmpeg isn't there. "
-            "It must be the full path to ffmpeg.exe."
+            f"It must be the full path to {EXE_NAME}."
         )
 
     if getattr(sys, "frozen", False):  # a packaged Clickvert.exe with FFmpeg beside it
         bundled = Path(sys.executable).parent / EXE_NAME
         if bundled.is_file():
             return bundled
+        installed = bundled.parent / "ffmpeg-9.1-essentials_build" / "bin" / EXE_NAME
+        if installed.is_file():
+            return installed
 
     found = search_path(os.environ.get("PATH", ""))
+    if not found and sys.platform == "darwin":
+        found = search_path(os.pathsep.join(MAC_FOLDERS))
     if found:
         return found
     raise FFmpegNotFoundError(f"Clickvert needs FFmpeg, but couldn't find it. {INSTALL_HINT}")

@@ -1,0 +1,5 @@
+Setup adds Clickvert to your MP4 and GIF right-click menus for this Windows account. It replaces any existing Clickvert menu entries.
+
+An internet connection is required. Setup downloads FFmpeg Essentials 9.1 from Gyan's GitHub release, verifies its SHA-256 checksum and installs a private copy with its license.
+
+After installation, right-click a file and select Clickvert. On Windows 11, choose Show more options first.

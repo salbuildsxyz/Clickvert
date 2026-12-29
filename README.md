@@ -1,150 +1,101 @@
 # Clickvert
 
-Right-click a file in Windows File Explorer and convert it to another format.
-Free, open source (MIT), and powered by [FFmpeg](https://ffmpeg.org/).
+Convert, compress, and trim media from the right-click menu in Windows File Explorer, or in Finder on a Mac. Clickvert runs FFmpeg locally and saves each result beside the original.
 
-> **Status:** early development. Works from the terminal and from File
-> Explorer's right-click menu.
+[Watch the 32-second demo](docs/clickvert-demo.mp4) · [Build for Windows](packaging/README.md) · [MIT license](LICENSE)
 
-## Supported conversions
+![Clickvert previewing a seven-second selection in the trim window](docs/trim.png)
 
-| From | To  | Notes |
-|------|-----|-------|
-| MP4  | GIF | 12 fps, up to 480 px wide (smaller videos are not enlarged) |
-| MP4  | MP3 | Extracts the audio track |
-| GIF  | MP4 | H.264, plays everywhere |
-| MP4  | MP4 for Discord | Shrinks to under 20 MB: saved as `clip_discord.mp4` |
-| GIF  | GIF for Discord | Shrinks to under 20 MB: saved as `clip_discord.gif` |
+## Use Clickvert
 
-The converted file is saved **next to the original**. The original is never
-modified, and existing files are never overwritten: if `clip.gif` already
-exists, the new file is named `clip (1).gif`.
+1. Run `Clickvert-Setup-1.0.0-x64.exe` on Windows 10 or 11 x64. Setup downloads a checksum-verified copy of FFmpeg Essentials, so you need internet access during installation. Python is included.
+2. Right-click an MP4 or GIF in Explorer. On Windows 11, select **Show more options** first.
+3. Open **Clickvert** and choose an action. Use **Show in folder** to find the result.
 
-## Discord optimization
+Setup registers the menu for your Windows account. It replaces previous Clickvert entries and leaves default file associations alone. Remove Clickvert from **Settings → Apps → Installed apps**. Your media stays in place.
 
-Discord lets free accounts upload files up to 20 MB. "Optimize for Discord"
-makes a copy that fits, keeping as much quality as it can. The result is
-always checked: Clickvert never saves a file over 20,000,000 bytes, and aims
-for 19 MB to leave a safety margin.
+| Input | Action | Result |
+| --- | --- | --- |
+| MP4 | Convert to GIF | 12 fps, up to 480 px wide, with no upscaling |
+| MP4 | Convert to MP3 | Audio track saved as an MP3 |
+| GIF | Convert to MP4 | H.264 video |
+| MP4 or GIF | Optimize for Discord | A separate `_discord` copy under 20 MB, or 10 or 50 MB if you choose |
+| MP4 | Trim Video | A new `_trimmed.mp4` containing the selected section |
 
-**MP4:**
+![MP4 actions in the Windows Shell submenu](docs/menu.png)
 
-- Already under 20 MB and in a format Discord plays (H.264 + AAC)? It's copied
-  without re-encoding, so there's no quality loss.
-- Under 20 MB but in another format (such as HEVC from an iPhone)? It's
-  re-encoded at high quality to H.264 + AAC.
-- Otherwise, Clickvert divides the 19 MB budget by the video's length to get a
-  bitrate. It keeps the original resolution if that bitrate can keep it sharp,
-  and otherwise steps down (1080p → 720p → 540p ...). It uses two-pass
-  encoding to land close to the target size. 60 fps videos drop to 30 fps
-  only when space is tight.
-- Videos longer than about 11 minutes can't fit with watchable quality.
-  Clickvert says so instead of producing a blurry mess.
+### Trim a clip
 
-**GIF:**
+Drag the green handles or enter start and end times. Press **Space** to play or pause, **←** and **→** to seek by one second, and **I** or **O** to mark the start or end. Choose **Play selection** before saving.
 
-- Already under 20 MB? Copied unchanged.
-- Slightly too big? First it tries a better color palette at the original size
-  and frame rate, which is sometimes enough on its own.
-- Otherwise it reduces the frame rate (not below about 15 fps) and the
-  resolution together, a little at a time, checking the real size after each
-  try. Fewer colors and lower frame rates are last resorts.
-- GIF is a very inefficient format. If a GIF can't fit, Clickvert suggests
-  converting it to MP4 instead, which is usually 5-10× smaller.
+- **Exact** starts and ends on the frames you chose. It re-encodes the selection.
+- **Quick** copies the video without re-encoding, so it is almost instant. It can start a few seconds early, at the preceding keyframe.
 
-## Requirements
+### Fit an upload budget
 
-- Windows 10 or 11
-- Python 3.10 or newer
-- FFmpeg (including ffprobe, which comes with it): `winget install Gyan.FFmpeg`
+By default, Clickvert targets 19 MB for encoding and checks the result against a 20,000,000-byte ceiling. Choose 10 or 50 MB in the window instead, even after it has started. Check your own upload limit before sharing. The demo clip went from **37.0 MB to 18.4 MB** at its original resolution.
 
-Clickvert finds FFmpeg on your `PATH`. To use a specific copy, set the
-`CLICKVERT_FFMPEG` environment variable to the full path of `ffmpeg.exe`.
+When it finishes, drag the picture straight into Discord, an email or a folder.
 
-## Right-click menu
+![Conversion in progress](docs/progress.png)
+![Completed optimization with original and final sizes](docs/result.png)
 
-Add Clickvert to File Explorer's right-click menu (no admin rights needed):
+For MP4, Clickvert uses duration to budget video and audio bitrate. It can reduce resolution or frame rate and use two-pass H.264 encoding. Compatible small files can skip re-encoding. For GIF, it adjusts dimensions and frame rate. If the result cannot fit at usable quality, Clickvert explains why. Try trimming first or converting a GIF to MP4.
+
+## Run from source
+
+Use Python 3.10+ with Tkinter and FFmpeg with ffprobe. Run these commands from the repository root in PowerShell.
 
 ```powershell
-python src\clickvert install --dry-run   # preview the registry changes
-python src\clickvert install             # add the menu
-python src\clickvert uninstall           # remove it again
+winget install Gyan.FFmpeg
+# Open a new terminal after installing FFmpeg.
+python src\clickvert formats
+python src\clickvert install --dry-run
+python src\clickvert install
 ```
 
-Then right-click an MP4 or GIF file and choose **Clickvert**. Only conversions
-that work for that file type are listed. On **Windows 11**, choose
-**Show more options** first, or hold **Shift** while right-clicking.
+The menu runs from this folder via `pythonw.exe`. If you move the checkout or change Python installations, run install again. To remove the menu, run `python src\clickvert uninstall`. Source and packaged installations share the same menu keys under `HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\<extension>\shell\Clickvert`.
 
-What `install` does:
-
-- It writes only under `HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\<.ext>\shell\Clickvert`,
-  for your Windows account only.
-- It does not change which app opens your files, and it does not change Windows'
-  right-click menu settings.
-- The menu runs Clickvert from this folder. If you move the folder or change
-  Python versions, run `install` again.
-
-`uninstall` deletes those `Clickvert` keys and any parent keys it leaves empty.
-It never touches other apps' entries.
-
-## Usage from the terminal
-
-From the project folder:
+To override FFmpeg discovery, set `CLICKVERT_FFMPEG` to the absolute path to `ffmpeg.exe` with `ffprobe.exe` beside it.
 
 ```powershell
-$env:PYTHONPATH = "src"
-python -m clickvert convert --to gif "C:\Videos\holiday.mp4"
-python -m clickvert convert --to gif --window "C:\Videos\holiday.mp4"
-python -m clickvert convert --to discord "C:\Videos\holiday.mp4"
-python -m clickvert formats
+python src\clickvert convert --to gif --window "C:\Videos\holiday.mp4"
+python src\clickvert convert --to mp3 "C:\Videos\holiday.mp4"
+python src\clickvert convert --to discord "C:\Videos\holiday.mp4"
+python src\clickvert convert --to discord --size 10 "C:\Videos\holiday.mp4"
+python src\clickvert trim "C:\Videos\holiday.mp4"
+python src\clickvert trim --start 0:05 --end 0:12.5 "C:\Videos\holiday.mp4"
 ```
 
-## How a conversion works
+## Use it on a Mac
 
-1. Clickvert checks that the file exists, can be read, and has a supported type.
-2. It creates an empty placeholder next to the original, for example
-   `clip.clickvert-tmp-1a2b3c4d.gif`. FFmpeg writes into this file.
-3. When FFmpeg finishes successfully, the placeholder is renamed to
-   `clip.gif` (or `clip (1).gif` if that name is taken).
-4. If anything fails, or the conversion is cancelled, the placeholder is deleted.
+There is no Mac installer yet, so Clickvert runs from this folder. You need [Homebrew](https://brew.sh). Run these commands from the repository root in Terminal.
 
-If Windows itself is shut down mid-conversion, a `.clickvert-tmp-` file may
-remain. It's safe to delete.
+```sh
+brew install ffmpeg python python-tk
+python3 src/clickvert install
+```
 
-## Project layout
+Right-click an MP4 or GIF in Finder and look under **Quick Actions**. If Clickvert isn't there, turn it on in **System Settings** under the Finder extensions. If you move this folder, run install again. To remove it, run `python3 src/clickvert uninstall`.
 
-| File | Purpose |
-|------|---------|
-| `src/clickvert/conversions.py` | The table of supported conversions and their FFmpeg settings |
-| `src/clickvert/discord_optimize.py` | Discord optimization: size budget, resolution and frame rate choices |
-| `src/clickvert/converter.py` | Runs one conversion start to finish, with progress and cancel |
-| `src/clickvert/ffmpeg.py` | Finds FFmpeg and runs it safely |
-| `src/clickvert/paths.py` | Input checks, temp files, and no-overwrite naming |
-| `src/clickvert/errors.py` | Error types with plain-language messages |
-| `src/clickvert/progress_window.py` | The progress window (tkinter): progress bar, Cancel, result |
-| `src/clickvert/shell_integration.py` | The right-click menu: registry install / uninstall / dry run |
-| `src/clickvert/cli.py` | The `python -m clickvert` command |
+Mac support is new. The trim preview plays without sound there (saved clips keep theirs), and you can't drag the finished file out of the window. Use **Show in folder** instead.
 
-## Known limitations
+## How it works
 
-- Paths longer than 260 characters need Windows' long path support turned on
-  (`LongPathsEnabled`, on by default on many Windows 11 PCs).
-- Very long videos take a while to become GIFs. GIF is an inefficient format.
-- Discord optimization takes longer than a plain conversion: two-pass MP4
-  encoding runs the video twice, and big GIFs may need a few tries.
-- Selecting several files converts each one in its own window. Windows shows
-  the menu for at most 15 selected files.
+- [Shell integration](src/clickvert/shell_integration.py) builds per-user Explorer commands for each supported extension.
+- [Finder integration](src/clickvert/finder_integration.py) writes one Quick Action per menu entry to `~/Library/Services` on a Mac.
+- [Conversion jobs](src/clickvert/converter.py) run FFmpeg in the background. The [progress window](src/clickvert/progress_window.py) handles updates and cancellation on the Tk event loop.
+- [Output handling](src/clickvert/paths.py) writes to a temporary file and renames it after success. If `clip.gif` exists, the next output is `clip (1).gif`. Cancellation and failures clean up partial output.
+- [Media preview](src/clickvert/media_preview.py) decodes frames and audio on worker threads. The [trim window](src/clickvert/trim_window.py) follows the playback clock to keep them synchronized.
 
-## Running the tests
+Very long paths depend on Windows long-path support. Selecting multiple files opens separate jobs and Explorer can limit the number of selections. An unexpected shutdown can leave a `.clickvert-tmp-` file beside the source.
+
+## Test
 
 ```powershell
-python -m unittest -v
+python -m unittest discover -v
 ```
 
-The end-to-end tests generate tiny sample videos with FFmpeg as they run. If
-FFmpeg isn't installed, those tests are skipped.
+Tests generate temporary media and use a simulated registry. Some checks require Windows, Tk, FFmpeg, or an audio device and skip when unavailable. The [Windows workflow](.github/workflows/windows.yml) runs the suite on pushes and pull requests. The [Mac workflow](.github/workflows/macos.yml) runs the parts that apply to a Mac.
 
-## License
-
-MIT. See [LICENSE](LICENSE). FFmpeg is a separate project with its own license
-and is not included with Clickvert.
+Clickvert is [MIT licensed](LICENSE). [FFmpeg](https://ffmpeg.org/) is a separate project distributed under its own license. The pictures and demo show a clip from [Spring](https://studio.blender.org/films/spring/) by Andy Goralczyk / Blender Foundation, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), cut and resized. The Mac desktop in the demo is drawn; the app windows are recordings of Clickvert, with waits shortened.
