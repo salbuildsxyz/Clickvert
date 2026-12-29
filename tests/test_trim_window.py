@@ -200,7 +200,9 @@ class TrimWindowTests(unittest.TestCase):
         self.assertFalse(window.playing)
 
     def test_preview_is_scaled_to_fit(self):
-        window = self.open()
+        with mock.patch.object(self.root, "winfo_screenheight", return_value=1080), \
+                mock.patch.object(self.root, "winfo_screenwidth", return_value=1920):
+            window = self.open()
         self.assertEqual((window.photo.width(), window.photo.height()), (640, 360))
 
     # --- playback -----------------------------------------------------------------

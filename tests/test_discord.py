@@ -10,6 +10,7 @@ Three layers:
 """
 
 import hashlib
+import os
 import shutil
 import tempfile
 import threading
@@ -192,7 +193,8 @@ class FakeContext:
 
     def __init__(self, info, sizes):
         self.info, self.sizes, self.runs, self.copied = info, list(sizes), [], False
-        self.source, self.output, self.scratch = Path("C:/v/clip.mp4"), Path("C:/v/tmp.mp4"), Path("C:/tmp")
+        root = Path("C:/" if os.name == "nt" else "/")
+        self.source, self.output, self.scratch = root / "v/clip.mp4", root / "v/tmp.mp4", root / "tmp"
         self._size = None
 
     def probe(self):

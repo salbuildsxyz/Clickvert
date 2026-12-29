@@ -1,3 +1,4 @@
+import io
 import os
 import tempfile
 import unittest
@@ -74,6 +75,17 @@ class ParsingTests(unittest.TestCase):
     def test_file_url_rejects_relative(self):
         with self.assertRaises(ValueError):
             ffmpeg.file_url(Path("relative.mp4"))
+
+
+class ProgressTests(unittest.TestCase):
+    def test_progress_never_goes_backwards(self):
+        """Seen on a Mac: FFmpeg reported 9.75 s, then 8.2 s while finishing."""
+        lines = b"".join(b"out_time_us=%d\nprogress=continue\n" % t for t in (5_000_000, 9_750_000, 8_200_000))
+        process = mock.Mock(stdout=io.BytesIO(lines), stderr=io.BytesIO(b""), returncode=0)
+        seen = []
+        with mock.patch.object(ffmpeg.subprocess, "Popen", return_value=process):
+            ffmpeg.run_ffmpeg(Path("ffmpeg"), [], on_time=lambda seconds, _total: seen.append(seconds))
+        self.assertEqual(seen, [5.0, 9.75, 9.75])
 
 
 if __name__ == "__main__":

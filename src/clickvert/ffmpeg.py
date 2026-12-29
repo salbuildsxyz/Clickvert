@@ -188,7 +188,8 @@ def run_ffmpeg(
             line = raw.decode("utf-8", errors="replace")
             seconds = parse_progress_line(line)
             if seconds is not None:
-                latest_time[0] = seconds
+                # Some FFmpeg versions step back while finishing; the bar shouldn't.
+                latest_time[0] = max(seconds, latest_time[0] or 0.0)
             elif is_progress_block_end(line) and on_time is not None:
                 on_time(latest_time[0], duration[0])
 
