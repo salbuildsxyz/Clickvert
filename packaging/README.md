@@ -1,4 +1,26 @@
-# Windows packaging
+# Install
+
+**Windows:** install [Python](https://www.python.org/downloads/), then run this in PowerShell from the Clickvert folder. Open a new window after the first line.
+
+~~~powershell
+winget install Gyan.FFmpeg
+python src\clickvert install
+~~~
+
+Right-click an MP4 or GIF. On Windows 11, pick **Show more options** first.
+
+**Mac:** install [Homebrew](https://brew.sh), then run this in Terminal from the Clickvert folder.
+
+~~~sh
+brew install ffmpeg python python-tk
+python3 src/clickvert install
+~~~
+
+Right-click an MP4 or GIF and look under **Quick Actions**.
+
+To remove it, run the last command again with `uninstall`.
+
+# Build the Windows installer
 
 Use x64 CPython 3.12 from python.org with Tk 8.6 and Inno Setup 6.7.3. Run PowerShell at the project root.
 
